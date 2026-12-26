@@ -1,0 +1,27 @@
+[Unit]
+Description=room-sync (口令登录的房间同步 + 文件互传)
+After=network.target
+
+[Service]
+Type=simple
+User=roomsync
+Group=roomsync
+WorkingDirectory=/opt/room-sync
+Environment=NODE_ENV=production
+Environment=PORT=8787
+Environment=HOST=127.0.0.1
+Environment=APP_PASSWORD=houjiguo1993
+Environment=COOKIE_SECURE=1
+ExecStart=/usr/bin/node /opt/room-sync/server.js
+Restart=always
+RestartSec=3
+
+# 加固：只允许写自己的数据目录
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/room-sync/data /opt/room-sync/files
+
+[Install]
+WantedBy=multi-user.target

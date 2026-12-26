@@ -1,0 +1,13 @@
+{
+  "name": "room-sync",
+  "version": "1.0.0",
+  "private": true,
+  "description": "口令登录的房间同步 + 文件互传小站（零依赖）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>同步站 · 房间同步与文件互传</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="topbar">
+    <h1>同步站</h1>
+    <span class="pill" id="conn">未连接</span>
+    <span class="grow"></span>
+    <button id="logout" class="mini">退出登录</button>
+  </div>
+
+  <div class="layout">
+    <div class="main">
+      <section class="card">
+        <div class="card-head">
+          <h2>房间同步</h2>
+          <span class="grow"></span>
+          <span class="pill" id="presence">0 台在线</span>
+        </div>
+        <div class="row mb">
+          <input id="room" type="text" placeholder="房间号：两台电脑填一样的，内容就会实时同步">
+          <button id="reconnect" class="mini">连接</button>
+        </div>
+        <textarea id="shared" placeholder="在这里输入，内容会实时同步到同一个房间号的其他页面"></textarea>
+        <div class="row mt">
+          <button id="clear">清空当前内容</button>
+          <span class="hint" id="syncStatus"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>文件</h2>
+          <span class="grow"></span>
+          <span class="pill" id="fileCount">0 个文件</span>
+        </div>
+        <div id="drop">点击选择文件，或把文件拖到这里上传（同名文件会被覆盖）</div>
+        <input id="picker" type="file" multiple hidden>
+        <div class="hint" id="status"></div>
+        <table hidden>
+          <thead>
+            <tr><th>文件名</th><th class="num">大小</th><th class="num">时间</th><th class="act"></th></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="empty" id="empty" hidden>还没有文件</div>
+      </section>
+    </div>
+
+    <aside class="side">
+      <section class="card">
+        <div class="card-head">
+          <h2>同步历史</h2>
+          <span class="grow"></span>
+          <button id="clearHistory" class="mini danger">清空历史</button>
+        </div>
+        <ul class="history-list" id="history"></ul>
+        <div class="empty" id="historyEmpty">这个房间还没有历史记录</div>
+      </section>
+    </aside>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

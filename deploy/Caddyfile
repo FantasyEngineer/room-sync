@@ -1,0 +1,11 @@
+# 把 sync.example.com 换成你自己的域名，Caddy 会自动签发证书
+sync.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8787 {
+		# SSE 必须关掉缓冲，否则同步不实时
+		flush_interval -1
+	}
+	request_body {
+		max_size 2GB
+	}
+}
