@@ -244,15 +244,23 @@ do_logout_all() {
 }
 
 show_status() {
-  local p; p="$(get_var PORT)"; p="${p:-$PORT_DEFAULT}"
-  echo "服务状态: $(status_word)"
-  if systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then echo "开机自启: 已启用"; else echo "开机自启: 未启用"; fi
-  echo "运行用户: roomsync      Node: $(node -v 2>/dev/null || echo '未安装')"
-  echo "访问地址: http://$(pub_ip):${p}"
-  echo "配置文件: $ENV_FILE（权限 $(stat -c '%a' "$ENV_FILE" 2>/dev/null || echo '不存在')）"
-  echo "代码目录: $APP_DIR  $(du -sh "$APP_DIR" 2>/dev/null | cut -f1)"
-  echo "数据目录: $APP_DIR/data  $(du -sh "$APP_DIR/data" 2>/dev/null | cut -f1)"
-  echo "文件目录: $APP_DIR/files $(du -sh "$APP_DIR/files" 2>/dev/null | cut -f1)"
+  local p host ip listen perm
+  p="$(get_var PORT)"; p="${p:-$PORT_DEFAULT}"
+  host="$(get_var HOST)"; host="${host:-0.0.0.0}"
+  ip="$(pub_ip)"
+  if ss -ltn 2>/dev/null | grep -q ":${p} "; then listen="已监听"; else listen="未监听"; fi
+  perm="$(stat -c '%a' "$ENV_FILE" 2>/dev/null || echo '无')"
+  echo "服务状态 : $(status_word)"
+  if systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then echo "开机自启 : 已启用"; else echo "开机自启 : 未启用"; fi
+  echo "监听端口 : ${p}（${listen}）"
+  echo "绑定地址 : ${host}"
+  echo "访问地址 : http://${ip}:${p}"
+  echo "本机地址 : http://127.0.0.1:${p}"
+  echo "配置文件 : ${ENV_FILE}（权限 ${perm}）"
+  echo "代码目录 : ${APP_DIR}"
+  echo "数据目录 : ${APP_DIR}/data  $(du -sh "$APP_DIR/data" 2>/dev/null | cut -f1)"
+  echo "文件目录 : ${APP_DIR}/files $(du -sh "$APP_DIR/files" 2>/dev/null | cut -f1)"
+  echo "运行用户 : roomsync      Node: $(node -v 2>/dev/null || echo '未安装')"
   echo "--- 最近 10 行日志 ---"
   journalctl -u "$SERVICE" -n 10 --no-pager 2>/dev/null
 }
