@@ -27,6 +27,8 @@ room-sync/
 ├─ files/              运行时生成：上传的文件
 └─ deploy/
    ├─ room-sync.service systemd 单元
+   ├─ rs.sh             一键安装 + 运维菜单脚本
+   ├─ install-http.sh   只做安装的最小脚本（rs.sh 已覆盖）
    └─ Caddyfile         TLS 反代示例
 ```
 
@@ -68,9 +70,65 @@ APP_PASSWORD='你的口令' PORT=9000 node server.js
 
 ## 部署（Linux + systemd，纯 HTTP）
 
-前提：一台 Linux 服务器、有 sudo 权限、能对外开放一个 TCP 端口（下面用 `8787`）。
+前提：一台 Linux 服务器、有 root 权限、能对外开放一个 TCP 端口（下面用 `8787`）。
 
-### 1. 装 Node.js（要 ≥ 18）
+### 一键部署（推荐）
+
+服务器上以 root 执行这一条：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/FantasyEngineer/room-sync/main/deploy/rs.sh -o /rs.sh \
+  && chmod +x /rs.sh && ln -sf /rs.sh /usr/local/bin/rs && rs install
+```
+
+它会自动完成整套流程：
+
+1. 检测 Node.js，没有或低于 18 就从 NodeSource 装 20；
+2. 拉最新代码到 `/opt/room-sync`；
+3. 建 `roomsync` 用户和 `data/`、`files/` 目录；
+4. 生成 16 位随机口令写入 `/etc/room-sync.env`（权限 600）；
+5. 装 systemd 单元并启动、设开机自启；
+6. 放行 firewalld 端口；
+7. 本机自测 `GET / → 302`、`GET /api/files → 401`，最后打印访问地址和口令。
+
+装完输入 `rs` 就能打开管理菜单：
+
+```
+ 1) 修改登录口令          6) 强制所有设备下线（重建会话密钥）
+ 2) 查看当前口令          7) 启动服务
+ 3) 停止服务              8) 安装 / 修复安装（自动装 Node、拉代码、建服务）
+ 4) 重启服务              9) 更新到最新代码（保留数据与口令）
+ 5) 查看状态与日志        0) 退出
+```
+
+也支持不进菜单直接用：
+
+```bash
+rs status              # 端口、访问地址、配置文件、目录占用、最近 10 行日志
+rs update              # 只更新代码，data/、files/ 和口令原样保留
+rs password 新口令      # 改口令（自动备份旧配置并重启）
+rs show-password       # 忘了就看这里
+rs logout-all          # 删会话密钥重建，所有已登录设备立即掉线
+rs restart             # 重启
+rs help                # 看所有命令
+```
+
+两点说明：
+
+- **`rs install` 是幂等的**。已经装过再跑一次只是把代码更新到最新、重启服务，`/etc/room-sync.env` 存在就沿用原口令。想用自己的口令，按下面第 3 步先写好配置文件再装。
+- 改动会保留数据。升级只覆盖代码文件，压缩包里没有 `data/`、`files/`，这两个目录不会被碰。
+
+> 刚从仓库更新过的话，`raw.githubusercontent.com` 有几十分钟的 CDN 缓存，可能取到旧脚本。要拿最新版就走 tarball：
+> ```bash
+> curl -fsSL https://github.com/FantasyEngineer/room-sync/archive/refs/heads/main.tar.gz \
+>   | tar xz -O --wildcards '*/deploy/rs.sh' > /rs.sh && chmod +x /rs.sh
+> ```
+
+### 手动逐步部署
+
+想自己一步步来、看清楚每步在干什么，按下面六步走。
+
+#### 1. 装 Node.js（要 ≥ 18）
 
 ```bash
 # Ubuntu / Debian
@@ -84,7 +142,7 @@ sudo dnf install -y nodejs
 node -v   # 确认 >= v18
 ```
 
-### 2. 放代码、建运行用户
+#### 2. 放代码、建运行用户
 
 ```bash
 sudo mkdir -p /opt/room-sync
@@ -100,7 +158,7 @@ sudo mkdir -p /opt/room-sync/data /opt/room-sync/files
 sudo chown -R roomsync:roomsync /opt/room-sync
 ```
 
-### 3. 写配置文件（口令必填）
+#### 3. 写配置文件（口令必填）
 
 ```bash
 sudo tee /etc/room-sync.env >/dev/null <<'EOF'
@@ -116,7 +174,7 @@ sudo chmod 600 /etc/room-sync.env
 - `HOST=0.0.0.0` 是纯 HTTP 直连的前提。单元文件里不写死监听地址，全靠这个文件；
 - **纯 HTTP 下不要设 `COOKIE_SECURE=1`**。那是 HTTPS 专用，开了之后浏览器在 HTTP 页面不会回传 Cookie，表现为「输对口令也一直跳回登录页」。
 
-### 4. 装成系统服务
+#### 4. 装成系统服务
 
 ```bash
 sudo cp /opt/room-sync/deploy/room-sync.service /etc/systemd/system/
@@ -133,7 +191,7 @@ room-sync 已启动: http://0.0.0.0:8787
 口令: 已从 APP_PASSWORD 读取（N 位）
 ```
 
-### 5. 放行端口（最容易漏的一步）
+#### 5. 放行端口（最容易漏的一步）
 
 ```bash
 # Ubuntu（ufw）
@@ -150,7 +208,7 @@ sudo iptables -I INPUT -p tcp --dport 8787 -j ACCEPT
 sudo service iptables save        # 或 sudo netfilter-persistent save
 ```
 
-### 6. 验证
+#### 6. 验证
 
 ```bash
 curl -I http://服务器IP:8787/                    # 期望 302，Location: /login
@@ -161,6 +219,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://服务器IP:8787/api/files   # �
 
 ### 日常运维
 
+用 `rs` 菜单最省事（改口令、看口令、停、重启、看状态、强制下线、更新代码都在里面）。下面是不用脚本时的手工命令：
+
 | 动作 | 命令 |
 |---|---|
 | 改口令 / 改端口 | 编辑 `/etc/room-sync.env` 后 `sudo systemctl restart room-sync` |
@@ -170,6 +230,23 @@ curl -s -o /dev/null -w '%{http_code}\n' http://服务器IP:8787/api/files   # �
 | 停止服务 | `sudo systemctl stop room-sync` |
 
 需要备份的只有两个目录：`/opt/room-sync/data`（房间文本、历史、会话密钥）和 `/opt/room-sync/files`（上传的文件）。代码可以随时从仓库重新拉，这两个才是数据。
+
+#### 忘了口令怎么办
+
+不用重装，口令只存在 `/etc/room-sync.env` 里：
+
+```bash
+sudo grep APP_PASSWORD /etc/room-sync.env   # 直接看
+sudo rs show-password                       # 或者用脚本看
+```
+
+改口令有个容易踩的点：**口令只在登录那一刻校验，登录后靠 Cookie 里的签名**（签名密钥是 `data/secret.key`）。所以改完口令，已经登录的浏览器不会掉线。要立刻踢掉所有设备，删掉密钥再重启：
+
+```bash
+sudo rs logout-all
+# 等价手工操作
+sudo rm -f /opt/room-sync/data/secret.key && sudo systemctl restart room-sync
+```
 
 ### Windows 本机长期跑
 
