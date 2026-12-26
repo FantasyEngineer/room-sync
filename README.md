@@ -4,7 +4,7 @@
 
 ## 功能
 
-- **口令登录**：进站先验口令，默认 `houjiguo1993`，验证通过后发一个签名会话 Cookie（HttpOnly，默认 7 天），不登录访问任何接口都是 401。
+- **口令登录**：进站先验口令，口令由环境变量 `APP_PASSWORD` 提供（代码里不留默认值，未设置则拒绝启动），验证通过后发一个签名会话 Cookie（HttpOnly，默认 7 天），不登录访问任何接口都是 401。
 - **房间同步**：填房间号，两台设备填同一个号，下面的大输入框内容实时互通（SSE 推送，停止输入约 1.2 秒落一条历史）。
 - **同步历史**：右侧列出该房间的历史版本（时间 / 字数 / 前 80 字预览），点「恢复」把那一版写回输入框并同步给所有在线设备；「清空历史」清掉整间房的历史。
 - **清空当前内容**：一键把输入框清空并同步，清空前的内容会先补进历史，不会丢。
@@ -32,17 +32,28 @@ room-sync/
 
 ## 快速开始
 
+口令是必填项，先设环境变量再启动：
+
 ```bash
 cd room-sync
-node server.js
-# 打开 http://127.0.0.1:8787  口令 houjiguo1993
+APP_PASSWORD='你的口令' node server.js
+# 打开 http://127.0.0.1:8787
 ```
 
-改口令、改端口：
+Windows 下直接双击 `start.bat`，它会提示你输入口令；也可以在命令行里：
+
+```bat
+set APP_PASSWORD=你的口令
+start.bat
+```
+
+改端口：
 
 ```bash
-APP_PASSWORD='你的新口令' PORT=9000 node server.js
+APP_PASSWORD='你的口令' PORT=9000 node server.js
 ```
+
+不设 `APP_PASSWORD` 直接运行会报错退出，不会退化到任何内置口令。
 
 ## 环境变量
 
@@ -50,7 +61,7 @@ APP_PASSWORD='你的新口令' PORT=9000 node server.js
 |---|---|---|
 | `PORT` | `8787` | 监听端口 |
 | `HOST` | `0.0.0.0` | 监听地址，反代场景建议设 `127.0.0.1` |
-| `APP_PASSWORD` | `houjiguo1993` | 访问口令 |
+| `APP_PASSWORD` | 无（**必填**） | 访问口令，未设置直接拒绝启动，建议 12 位以上 |
 | `SESSION_DAYS` | `7` | 登录态有效天数 |
 | `COOKIE_SECURE` | 关 | 走 HTTPS 时设 `1`，Cookie 带 Secure |
 | `MAX_UPLOAD_MB` | `2048` | 单文件上限（MB） |
@@ -66,7 +77,11 @@ useradd -r -s /usr/sbin/nologin roomsync
 mkdir -p /opt/room-sync/files /opt/room-sync/data
 chown -R roomsync:roomsync /opt/room-sync
 
-# 3. 起服务
+# 3. 写口令文件（口令不写进 systemd 单元，也不写进代码）
+echo 'APP_PASSWORD=换成你的强口令' > /etc/room-sync.env
+chmod 600 /etc/room-sync.env
+
+# 4. 起服务
 cp /opt/room-sync/deploy/room-sync.service /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now room-sync
 journalctl -u room-sync -f

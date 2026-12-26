@@ -10,7 +10,8 @@ WorkingDirectory=/opt/room-sync
 Environment=NODE_ENV=production
 Environment=PORT=8787
 Environment=HOST=127.0.0.1
-Environment=APP_PASSWORD=houjiguo1993
+# 口令不写进单元文件：在 /etc/room-sync.env 里单独放 APP_PASSWORD=...（建议 chmod 600）
+EnvironmentFile=/etc/room-sync.env
 Environment=COOKIE_SECURE=1
 ExecStart=/usr/bin/node /opt/room-sync/server.js
 Restart=always

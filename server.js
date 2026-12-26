@@ -27,7 +27,15 @@ const SECRET_FILE = path.join(DATA_DIR, 'secret.key');
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '0.0.0.0';
-const APP_PASSWORD = process.env.APP_PASSWORD || 'houjiguo1993';
+const APP_PASSWORD = (process.env.APP_PASSWORD || '').trim();
+if (!APP_PASSWORD) {
+  console.error('[配置错误] 缺少 APP_PASSWORD 环境变量：口令不再内置默认值，必须显式提供。');
+  console.error("           示例：APP_PASSWORD='你的口令' node server.js");
+  process.exit(1);
+}
+if (APP_PASSWORD.length < 8) {
+  console.warn('[配置提示] APP_PASSWORD 长度不足 8 位，放到公网前建议换更长的口令。');
+}
 const COOKIE_SECURE = process.env.COOKIE_SECURE === '1';
 const SESSION_TTL_MS = Number(process.env.SESSION_DAYS || 7) * 24 * 3600 * 1000;
 
@@ -705,7 +713,7 @@ async function main() {
   server.headersTimeout = 60 * 1000;
   server.listen(PORT, HOST, () => {
     console.log(`room-sync 已启动: http://${HOST}:${PORT}`);
-    console.log(`口令: ${APP_PASSWORD === 'houjiguo1993' ? 'houjiguo1993（默认，建议用 APP_PASSWORD 环境变量改掉）' : '已通过 APP_PASSWORD 覆盖'}`);
+    console.log(`口令: 已从 APP_PASSWORD 读取（${APP_PASSWORD.length} 位）`);
   });
 
   const shutdown = async () => {
