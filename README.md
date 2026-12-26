@@ -66,30 +66,130 @@ APP_PASSWORD='你的口令' PORT=9000 node server.js
 | `COOKIE_SECURE` | 关 | 走 HTTPS 时设 `1`，Cookie 带 Secure |
 | `MAX_UPLOAD_MB` | `2048` | 单文件上限（MB） |
 
-## 部署（Linux + systemd + Caddy HTTPS）
+## 部署（Linux + systemd，纯 HTTP）
+
+前提：一台 Linux 服务器、有 sudo 权限、能对外开放一个 TCP 端口（下面用 `8787`）。
+
+### 1. 装 Node.js（要 ≥ 18）
 
 ```bash
-# 1. 拷到服务器
-scp -r room-sync root@your-server:/opt/room-sync
+# Ubuntu / Debian
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs
 
-# 2. 建用户并授权
-useradd -r -s /usr/sbin/nologin roomsync
-mkdir -p /opt/room-sync/files /opt/room-sync/data
-chown -R roomsync:roomsync /opt/room-sync
+# RHEL / Rocky / Oracle Linux
+curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo bash -
+sudo dnf install -y nodejs
 
-# 3. 写口令文件（口令不写进 systemd 单元，也不写进代码）
-echo 'APP_PASSWORD=换成你的强口令' > /etc/room-sync.env
-chmod 600 /etc/room-sync.env
-
-# 4. 起服务
-cp /opt/room-sync/deploy/room-sync.service /etc/systemd/system/
-systemctl daemon-reload && systemctl enable --now room-sync
-journalctl -u room-sync -f
+node -v   # 确认 >= v18
 ```
 
-`deploy/Caddyfile` 里是反代示例，把域名换成你自己的，Caddy 会自动申请证书。前面挂了 TLS 后记得给服务加 `COOKIE_SECURE=1`，并把 `HOST` 收回 `127.0.0.1`，只让反代对外。
+### 2. 放代码、建运行用户
 
-不想上 TLS 也行，但口令和文件内容都会明文过网，公网暴露时不建议。
+```bash
+sudo mkdir -p /opt/room-sync
+
+# 方式一：从本机上传
+sudo scp -r ./room-sync/. root@服务器IP:/opt/room-sync/
+
+# 方式二：服务器上直接拉
+sudo git clone https://github.com/FantasyEngineer/room-sync.git /opt/room-sync
+
+sudo useradd -r -s /usr/sbin/nologin roomsync
+sudo mkdir -p /opt/room-sync/data /opt/room-sync/files
+sudo chown -R roomsync:roomsync /opt/room-sync
+```
+
+### 3. 写配置文件（口令必填）
+
+```bash
+sudo tee /etc/room-sync.env >/dev/null <<'EOF'
+APP_PASSWORD=换成你的强口令
+HOST=0.0.0.0
+PORT=8787
+EOF
+sudo chmod 600 /etc/room-sync.env
+```
+
+两点必须注意：
+
+- `HOST=0.0.0.0` 是纯 HTTP 直连的前提。单元文件里不写死监听地址，全靠这个文件；
+- **纯 HTTP 下不要设 `COOKIE_SECURE=1`**。那是 HTTPS 专用，开了之后浏览器在 HTTP 页面不会回传 Cookie，表现为「输对口令也一直跳回登录页」。
+
+### 4. 装成系统服务
+
+```bash
+sudo cp /opt/room-sync/deploy/room-sync.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now room-sync
+sudo systemctl status room-sync --no-pager
+sudo journalctl -u room-sync -f
+```
+
+日志里出现这两行就算起来了：
+
+```
+room-sync 已启动: http://0.0.0.0:8787
+口令: 已从 APP_PASSWORD 读取（N 位）
+```
+
+### 5. 放行端口（最容易漏的一步）
+
+```bash
+# Ubuntu（ufw）
+sudo ufw allow 8787/tcp
+
+# RHEL / Rocky / Oracle Linux（firewalld）
+sudo firewall-cmd --permanent --add-port=8787/tcp && sudo firewall-cmd --reload
+```
+
+云服务器还要在控制台的**安全组 / 安全列表**里加一条入站规则（TCP 8787）。Oracle Linux 镜像自带一条兜底 REJECT 规则，只开 firewalld 仍可能被 iptables 拦掉，需要补一条：
+
+```bash
+sudo iptables -I INPUT -p tcp --dport 8787 -j ACCEPT
+sudo service iptables save        # 或 sudo netfilter-persistent save
+```
+
+### 6. 验证
+
+```bash
+curl -I http://服务器IP:8787/                    # 期望 302，Location: /login
+curl -s -o /dev/null -w '%{http_code}\n' http://服务器IP:8787/api/files   # 期望 401
+```
+
+浏览器打开 `http://服务器IP:8787`，输入口令即可进入。
+
+### 日常运维
+
+| 动作 | 命令 |
+|---|---|
+| 改口令 / 改端口 | 编辑 `/etc/room-sync.env` 后 `sudo systemctl restart room-sync` |
+| 看日志 | `sudo journalctl -u room-sync -n 200 --no-pager` |
+| 备份数据 | `sudo tar czf ~/room-sync-$(date +%F).tgz -C /opt room-sync/data room-sync/files` |
+| 升级代码 | 覆盖代码文件后 `sudo systemctl restart room-sync`，`data/`、`files/` 不受影响 |
+| 停止服务 | `sudo systemctl stop room-sync` |
+
+需要备份的只有两个目录：`/opt/room-sync/data`（房间文本、历史、会话密钥）和 `/opt/room-sync/files`（上传的文件）。代码可以随时从仓库重新拉，这两个才是数据。
+
+### Windows 本机长期跑
+
+```powershell
+# 口令写进当前用户环境变量，重启后依然有效
+setx APP_PASSWORD "你的口令"
+
+# 开机自动启动（登录时拉起，路径换成你的实际路径）
+schtasks /create /tn "room-sync" /tr "cmd /c C:\Users\hou\Doubao\chats\2026-12-26\new-chat-1\room-sync\start.bat" /sc onlogon /rl highest
+```
+
+不想用计划任务的话，装个 `nssm` 把 `node server.js` 注册成 Windows 服务也行，但要注意把 `APP_PASSWORD` 写进服务环境变量。
+
+### 纯 HTTP 的风险（务必读一下）
+
+没有 TLS，口令、房间内容、上传的文件全部明文过网，同一网络里抓包就能看到。所以：
+
+- 只在家里、公司内网、或已经连了 VPN 的环境用；
+- 一定要跨公网用时，更稳的做法是不直接暴露端口：服务器上把 `HOST` 改回 `127.0.0.1`，本机执行 `ssh -L 8787:127.0.0.1:8787 user@服务器IP`，然后浏览器开 `http://127.0.0.1:8787`，流量全程走 SSH 加密；
+- 以后要正经对外，再在前面加一层 Caddy 上 HTTPS，`deploy/Caddyfile` 里留了反代示例。
 
 ## 接口一览
 
